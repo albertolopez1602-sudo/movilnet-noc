@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="NOC Traffic Analyzer Enterprise v28.3 - Telemetría Dual, Análisis Global, Umbrales de Alerta, Pronóstico MAD/Holt y Diagnóstico Estadístico Avanzado">
+<meta name="theme-color" content="#040814">
+<title>NOC Traffic Analyzer &amp; Telemetry | Enterprise v28.3</title>
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <script type="module" crossorigin src="./assets/index-WdMRTtTn.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DjbPTcEx.css">
+<link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
+<body>
+<div class="container">
+    <header>
+        <h1>
+            <span class="logo" aria-hidden="true">
+                <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+            </span>
+            <span>
+                NOC Traffic Analyzer &amp; Telemetry
+                <span class="title-sub">Enterprise Dual Telemetry &amp; Advanced Statistical Analytics v28.3 · Parseo Robusto · Localización de Fechas</span>
+            </span>
+        </h1>
+        <div class="head-tools">
+            <span id="cloudRoBadge" class="cloud-ro-pill" title="Vista de consulta sincronizada desde la nube">☁ Solo Consulta</span>
+            <button type="button" class="btn btn-cloud-auth" id="btnCloudAuth" style="display:none" title="Iniciar o cerrar sesión en Supabase (roles Admin / Consulta)">🔐 Acceso NOC</button>
+            <span id="fileStatus" class="badge" role="status" aria-live="polite">Esperando archivo...</span>
+            <button type="button" class="btn btn-backup" id="btnBackupExport" title="Exportar respaldo completo del histórico (VLLs + Troncales + configuración) en historico-noc.json.gz">💾 Backup DB</button>
+            <button type="button" class="btn btn-backup" id="btnBackupImport" title="Restaurar histórico y configuración desde un respaldo .json.gz o .json">📥 Restaurar DB</button>
+            <button type="button" class="btn btn-danger" id="btnPurgeDb" title="Purgar toda la data del dashboard para dejarlo limpio antes de restaurar un respaldo">🗑️ Purgar DB</button>
+            <input type="file" id="backupInput" accept=".json,.gz,application/json,application/gzip,application/x-gzip">
+            <label class="tol-control" title="Tolerancia para emparejar muestras cercanas en tiempo">
+                <span>±Tol</span>
+                <select id="toleranceSelect" aria-label="Tolerancia temporal de emparejamiento">
+                    <option value="300">5 min</option>
+                    <option value="600">10 min</option>
+                    <option value="900" selected>15 min</option>
+                    <option value="1800">30 min</option>
+                    <option value="3600">1 h</option>
+                </select>
+            </label>
+            <label class="tol-control" title="Orden de fecha en reportes DD/MM/YYYY vs MM/DD/YYYY">
+                <span>Fecha</span>
+                <select id="dateOrderSel" aria-label="Orden de fecha en el reporte">
+                    <option value="auto" selected>Auto</option>
+                    <option value="dmy">DD/MM/AAAA</option>
+                    <option value="mdy">MM/DD/AAAA</option>
+                </select>
+            </label>
+            <button type="button" class="btn" id="toggleNameMode" aria-pressed="true" title="Alternar entre etiquetas operacionales y nombres técnicos de interfaz">🏷️ Etiquetas: ON</button>
+            <button type="button" class="btn" id="themeBtn" aria-pressed="false" title="Alternar tema claro/oscuro">◐ Tema</button>
+        </div>
+    </header>
+
+    <div class="alert" id="alertBox" role="alert"></div>
+
+    <!-- Avisos de sistema (IndexedDB, Backup, modo nube/offline) -->
+    <div class="sys-notice ok" id="sysNoticeOk" role="status" aria-live="polite">
+        <span id="sysNoticeOkText"></span>
+        <button type="button" class="sn-close" aria-label="Cerrar aviso" data-sys-dismiss="ok">×</button>
+    </div>
+    <div class="sys-notice warn" id="sysNoticeWarn" role="status" aria-live="polite">
+        <span id="sysNoticeWarnText"></span>
+        <button type="button" class="sn-close" aria-label="Cerrar aviso" data-sys-dismiss="warn">×</button>
+    </div>
+    <div class="sys-notice bad" id="sysNoticeBad" role="alert" aria-live="assertive">
+        <span id="sysNoticeBadText"></span>
+        <button type="button" class="sn-close" aria-label="Cerrar aviso" data-sys-dismiss="bad">×</button>
+    </div>
+
+    <!-- ============ Barra Unificada Glass NOC (Pestañas + Umbrales) ============ -->
+    <div class="noc-nav-shell">
+        <div class="tabs-bar" aria-label="Vistas del dashboard">
+            <div class="tabs-group" role="tablist" aria-label="Pestañas del dashboard">
+                <button type="button" class="tab-btn" role="tab" id="tabMain" aria-selected="true" aria-controls="panelMain">
+                    <span class="tab-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="12" y="6" width="3" height="11" rx="1"/><rect x="17" y="13" width="3" height="4" rx="1"/></svg>
+                    </span>
+                    <span>Telemetría VLLs</span>
+                    <span class="tab-badge is-count" id="badgeP1" style="display:none">0</span>
+                </button>
+                <button type="button" class="tab-btn" role="tab" id="tabSecondary" aria-selected="false" aria-controls="panelSecondary">
+                    <span class="tab-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8"/><path d="M3.6 15h16.8"/><path d="M12 3a13 13 0 0 0 0 18"/><path d="M12 3a13 13 0 0 1 0 18"/></svg>
+                    </span>
+                    <span>Telemetría Troncales / BB</span>
+                    <span class="tab-badge is-count" id="badgeP2" style="display:none">0</span>
+                </button>
+                <button type="button" class="tab-btn" role="tab" id="tabAnalysis" aria-selected="false" aria-controls="panelAnalysis">
+                    <span class="tab-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/><path d="M11 8v6"/></svg>
+                    </span>
+                    <span>Análisis Global de Enlaces</span>
+                    <span class="tab-badge" id="analysisBadge" style="display:none">0</span>
+                </button>
+                <button type="button" class="tab-btn" role="tab" id="tabTrafficAnalysis" aria-selected="false" aria-controls="panelTrafficAnalysis">
+                    <span class="tab-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+                    </span>
+                    <span>Análisis de Tráfico</span>
+                    <span class="tab-badge" id="trafficAnalysisBadge" style="display:none">0</span>
+                </button>
+                <button type="button" class="tab-btn" role="tab" id="tabMaxTotal" aria-selected="false" aria-controls="panelMaxTotal">
+                    <span class="tab-icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    </span>
+                    <span>Máximo Total</span>
+                    <span class="tab-badge" id="maxTotalBadge" style="display:none">0</span>
+                </button>
+            </div>
+
+            <span class="nav-sep" aria-hidden="true"></span>
+
+            <button type="button" class="thr-toggle-btn" id="btnThresholdsToggle" aria-expanded="false" aria-controls="thresholdsPanel" title="Configurar umbrales de alerta y notificaciones">
+                <span class="tab-icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                </span>
+                <span>Umbrales</span>
+                <span class="thr-badge" id="thrActiveCount">0 activas</span>
+                <svg class="thr-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+        </div>
+
+        <!-- ============ Cajón Expandible de Umbrales y Alertas ============ -->
+        <details class="thresholds-panel" id="thresholdsPanel">
+            <summary class="thr-hidden-summary">Umbrales de Alerta y Configuración de Notificaciones</summary>
+            <div class="thresholds-body">
+                <div class="threshold-field">
+                    <label for="thrDeltaPct">Umbral Δ % (ganancia/pérdida)</label>
+                    <input type="number" id="thrDeltaPct" value="10" min="0" step="0.5" title="Porcentaje mínimo de variación para alertar">
+                </div>
+                <div class="threshold-field">
+                    <label for="thrDeltaAbs">Umbral Δ Absoluto (Gbit/s)</label>
+                    <input type="number" id="thrDeltaAbs" value="0.5" min="0" step="0.05" title="Variación absoluta mínima para alertar (recomendado: 0.5 Gbit/s)">
+                </div>
+                <div class="threshold-field">
+                    <label for="thrMinUtil">Utilización mínima (%)</label>
+                    <input type="number" id="thrMinUtil" value="0" min="0" max="100" step="1" title="Alertar si la utilización baja de este %">
+                </div>
+                <div class="threshold-field">
+                    <label for="thrMaxUtil">Utilización máxima (%)</label>
+                    <input type="number" id="thrMaxUtil" value="95" min="0" max="100" step="1" title="Alertar si la utilización supera este % (sobrecarga)">
+                </div>
+                <div class="threshold-field threshold-actions">
+                    <button type="button" class="btn" id="thrApply" aria-pressed="false">✓ Aplicar umbrales</button>
+                    <button type="button" class="btn" id="thrReset">↺ Restablecer</button>
+                    <button type="button" class="btn" id="thrToggleHistory" aria-pressed="false">📜 Historial</button>
+                    <button type="button" class="btn" id="thrToggleLearning" aria-pressed="false" title="Ver patrones aprendidos de Caída vs. Degradación">🧠 Aprendizaje (<span id="learnCountBadge">0</span>)</button>
+                    <button type="button" class="btn" id="btnDesktopNotif" aria-pressed="false" title="Alertar por notificación de escritorio si ocurre un incidente crítico en segundo plano">🔔 Notif: OFF</button>
+                </div>
+            </div>
+            <div style="padding:0 16px 14px">
+                <div class="alert-strip" id="thresholdAlerts" role="status" aria-live="polite"></div>
+                <div id="thresholdHistory" style="display:none"></div>
+                <div id="learningMemoryPanel" class="learn-memory-box" style="display:none"></div>
+            </div>
+        </details>
+    </div>
+
+    <!-- ============ Breadcrumb de navegación ============ -->
+    <nav class="breadcrumb" id="breadcrumb" aria-label="Ruta de navegación">
+        <span class="crumb-root">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            Dashboard
+        </span>
+        <span class="crumb-sep" aria-hidden="true">›</span>
+        <b id="crumbPanel">Telemetría VLLs</b>
+        <span id="crumbSep" class="crumb-sep" aria-hidden="true" style="display:none">›</span>
+        <b id="crumbDetail" style="display:none"></b>
+    </nav>
+
+    <!-- ============ Contenido Principal ============ -->
+    <main id="dashboardMain">
+    <!-- ============ Pestaña 1: Telemetría VLLs ============ -->
+    <div class="tab-panel active" id="panelMain" role="tabpanel" aria-labelledby="tabMain">
+    <div class="grid-layout">
+        <div class="card">
+            <div class="sidebar-head">
+                <p class="section-label">Origen de datos (Multi-TXT)</p>
+                <span class="loc-pill">PANEL: VLLs</span>
+            </div>
+
+            <details class="sub-panel" open>
+                <summary>
+                    <span class="sp-title">📂 ORIGEN DE DATOS</span>
+                    <span class="sp-right">
+                        <span class="sp-badge" id="fileCountBadge1">0 TXT · VLLs</span>
+                        <span class="sp-chev">▾</span>
+                    </span>
+                </summary>
+                <div class="sub-panel-body">
+                    <div id="cloudReadOnlyInfo1" class="cloud-info-box">
+                        <strong>☁ Histórico Sincronizado en la Nube</strong>
+                        Datos publicados en modo consulta (<code style="font-family:var(--mono);font-size:.71rem">historico-noc.json</code>). Puedes explorar fechas, aplicar zoom y exportar reportes sin alterar el repositorio.
+                    </div>
+                    <div id="uploadSection1">
+                        <button type="button" class="upload-box" id="uploadBox1" title="Seleccionar uno o varios archivos TXT de VLLs">
+                            <span class="upload-icon" aria-hidden="true">📂</span>
+                            <p>Cargar o fusionar TXT — VLLs</p>
+                            <small>Soporta múltiples archivos Huawei PM (.txt) · Deduplicación automática</small>
+                        </button>
+                        <input type="file" id="fileInput1" accept=".txt,text/plain" multiple>
+                        <div class="file-chips" id="loadedFilesList1"></div>
+                    </div>
+                </div>
+            </details>
+
+            <div class="loss-eval-card idle" id="lossEvalCard1">
+                <canvas class="loss-eval-canvas" id="lossEvalCanvas1" data-rgb="148,163,184" data-state="idle"></canvas>
+                <div class="kpi-hud-corners" aria-hidden="true"></div>
+                <div class="loss-eval-content" id="lossEvalBody1">
+                    <div class="loss-eval-head">
+                        <div class="loss-eval-kicker">Evaluación de pérdida de tráfico (Outbound · VLLs)</div>
+                        <span class="loss-eval-hud-tag">HUD · STANDBY</span>
+                    </div>
+                    <div class="loss-eval-status">⏳ ESPERANDO DATOS</div>
+                    <div class="loss-eval-val">—</div>
+                    <div class="loss-eval-sub">Cargue archivos TXT para evaluar variación</div>
+                </div>
+            </div>
+
+            <details class="sub-panel" open>
+                <summary>
+                    <span class="sp-title">🕒 VENTANA DE COMPARACIÓN</span>
+                    <span class="sp-right">
+                        <span class="sp-badge muted" id="compWindowBadge1">Sin rango</span>
+                        <span class="sp-chev">▾</span>
+                    </span>
+                </summary>
+                <div class="sub-panel-body">
+                    <div class="time-grid" style="margin-top:4px">
+                <div class="form-group">
+                    <label for="timeRef1">
+                        <span class="label-title"><span class="dot" style="background:var(--accent-amber)"></span>Hora Referencia</span>
+                        <span class="quick-jumps" data-panel="1">
+                            <button type="button" data-jump="3600" title="Fijar referencia 1 hora antes de Actual">-1h</button>
+                            <button type="button" data-jump="86400" title="Comparar misma hora del día anterior (-24h)">-24h Ayer</button>
+                        </span>
+                    </label>
+                    <div class="field-row">
+                        <div class="date-picker-wrap" id="dpWrapRef1">
+                            <input type="hidden" id="dateRef1">
+                            <button type="button" id="dateRef1Btn" class="date-picker-btn" aria-expanded="false" title="Abrir calendario con días cargados en el histórico" disabled>
+                                <span id="dateRef1Text">dd/mm/aaaa</span>
+                                <span class="dp-icon" aria-hidden="true">📅</span>
+                            </button>
+                            <div class="noc-cal-popover" id="calPopoverRef1" role="dialog" aria-label="Calendario fecha de referencia VLLs"></div>
+                        </div>
+                        <input type="time" id="timeRef1" class="form-control" step="1" value="14:15:00" title="HH:MM:SS">
+                    </div>
+                    <div class="hint none" id="hintRef1" aria-live="polite"></div>
+                    <div class="steppers" data-panel="1" data-which="ref">
+                        <button type="button" data-step="first" title="Primer registro" aria-label="Ir al primer registro de referencia">⏮</button>
+                        <button type="button" data-step="prev" title="Registro anterior" aria-label="Registro anterior de referencia">◀</button>
+                        <button type="button" data-step="next" title="Registro siguiente" aria-label="Registro siguiente de referencia">▶</button>
+                        <button type="button" data-step="last" title="Último registro" aria-label="Ir al último registro de referencia">⏭</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="timeCurr1">
+                        <span class="label-title"><span class="dot" style="background:var(--accent-blue)"></span>Hora Actual</span>
+                    </label>
+                    <div class="field-row">
+                        <div class="date-picker-wrap" id="dpWrapCurr1">
+                            <input type="hidden" id="dateCurr1">
+                            <button type="button" id="dateCurr1Btn" class="date-picker-btn" aria-expanded="false" title="Abrir calendario con días cargados en el histórico" disabled>
+                                <span id="dateCurr1Text">dd/mm/aaaa</span>
+                                <span class="dp-icon" aria-hidden="true">📅</span>
+                            </button>
+                            <div class="noc-cal-popover" id="calPopoverCurr1" role="dialog" aria-label="Calendario fecha actual VLLs"></div>
+                        </div>
+                        <input type="time" id="timeCurr1" class="form-control" step="1" value="14:20:00" title="HH:MM:SS">
+                    </div>
+                    <div class="hint none" id="hintCurr1" aria-live="polite"></div>
+                    <div class="steppers" data-panel="1" data-which="curr">
+                        <button type="button" data-step="first" title="Primer registro" aria-label="Ir al primer registro actual">⏮</button>
+                        <button type="button" data-step="prev" title="Registro anterior" aria-label="Registro anterior actual">◀</button>
+                        <button type="button" data-step="next" title="Registro siguiente" aria-label="Registro siguiente actual">▶</button>
+                        <button type="button" data-step="last" title="Último registro" aria-label="Ir al último registro actual">⏭</button>
+                    </div>
+                </div>
+            </div>
+                </div>
+            </details>
+
+            <p class="section-label" style="margin-top:20px">
+                <span>Métricas de Recursos VLL</span>
+                <span id="resCounter1" style="font-size:.65rem;color:var(--text-muted)">0 recursos</span>
+            </p>
+
+            <div class="fav-section" id="favSection1">
+                <div class="section-label" style="margin-bottom:0">
+                    <span>⭐ Favoritos (enlaces vigilados)</span>
+                </div>
+                <div class="fav-chips" id="favChips1"></div>
+            </div>
+            <div class="metrics-container" id="metricsContainer1">
+                <div class="metric-card total">
+                    <div class="metric-header">
+                        <span style="color:var(--accent-green);font-weight:750">Consolidado VLLs</span>
+                        <span class="tag" id="tagTotal1">—</span>
+                    </div>
+                    <div id="metricsTotal1"><span style="color:var(--text-muted);font-size:.8rem">Cargue el reporte TXT de VLLs...</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="right-col">
+            <div class="stats-bar" id="statsBar1"></div>
+
+            <div class="card">
+                <div class="chart-header">
+                    <span id="chartTitle1">Comportamiento Histórico Outbound (Gbit/s) — VLLs</span>
+                    <div class="marker-legend">
+                        <span><i style="border-color:#fbbf24"></i>Pasado (Ref)</span>
+                        <span><i style="border-color:#60a5fa"></i>Actual</span>
+                    </div>
+                </div>
+                <div class="chart-sub">Clic en la leyenda para ocultar/mostrar series · líneas verticales = muestra pasada y actual · ▲▼ marcan máximo y mínimo de la vista</div>
+                
+                <div class="toolbar" style="margin-bottom:10px">
+                    <span class="toolbar-label">Métrica</span>
+                    <div class="seg-pills" role="group" aria-label="Métrica VLLs">
+                        <button type="button" class="btn" data-panel="1" data-metric="in" aria-pressed="false">Inbound (G)</button>
+                        <button type="button" class="btn" data-panel="1" data-metric="out" aria-pressed="true">Outbound (G)</button>
+                    </div>
+                    <span class="sep" aria-hidden="true"></span>
+                    <span class="toolbar-label">Ventana</span>
+                    <div class="seg-pills" role="group" aria-label="Ventana temporal VLLs">
+                        <button type="button" class="btn" data-panel="1" data-window="all" aria-pressed="true">Todo</button>
+                        <button type="button" class="btn" data-panel="1" data-window="3600" aria-pressed="false">1 h</button>
+                        <button type="button" class="btn" data-panel="1" data-window="10800" aria-pressed="false">3 h</button>
+                        <button type="button" class="btn" data-panel="1" data-window="43200" aria-pressed="false">12 h</button>
+                        <button type="button" class="btn" data-panel="1" data-window="86400" aria-pressed="false">24 h</button>
+                        <button type="button" class="btn" data-panel="1" data-window="2592000" aria-pressed="false">30 d</button>
+                    </div>
+                    <button type="button" class="btn" id="exportCsv1">⬇ CSV</button>
+                    <button type="button" class="btn" id="exportJson1">⬇ JSON</button>
+                    <button type="button" class="btn" id="exportPng1" title="Descargar gráfica en PNG listo para reporte">📸 PNG</button>
+                    <button type="button" class="btn" id="copySummary1">⧉ Resumen</button>
+                    <button type="button" class="btn" id="clearData1">✕ Limpiar</button>
+                </div>
+
+                <div class="zoom-bar">
+                    <div class="zoom-bar-controls">
+                        <span class="toolbar-label" style="display:inline-flex;align-items:center;gap:5px">🔍 ZOOM</span>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="in" title="Acercar vista">+ Acercar</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="out" title="Alejar vista">− Alejar</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="reset" disabled title="Restablecer zoom">↺ Restablecer</button>
+                        <span class="sep" aria-hidden="true"></span>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="pan" aria-pressed="false" title="Alternar modo mover (pan)">✋ Modo mover</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="autoy" aria-pressed="true" title="Ajustar escala vertical automáticamente">↕ Auto-escala Y</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="markers" aria-pressed="true" title="Mostrar u ocultar marcadores Pasado/Actual">📍 Marcadores</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="ribbons" aria-pressed="true" title="Mostrar u ocultar corredores de confianza ±2.8σ MAD">📊 Bandas MAD</button>
+                        <button type="button" class="zoom-btn" data-panel="1" data-zoom="overlay" aria-pressed="false" title="Superponer la curva del día de referencia alineada por hora">🔀 Superponer Ref</button>
+                    </div>
+                    <span class="zoom-help-text">Arrastra para seleccionar zona · rueda = zoom · doble clic = restablecer</span>
+                </div>
+
+                <div class="chart-wrap main">
+                    <canvas id="trafficChart1" role="img" aria-label="Serie de tráfico VLLs"></canvas>
+                </div>
+                <div class="quality" id="quality1" style="margin-top:12px"></div>
+            </div>
+
+            <div class="card">
+                <div class="chart-header">
+                    <span id="deltaChartTitle1">Variación del Consolidado VLLs vs. Referencia (Gbit/s)</span>
+                </div>
+                <div class="chart-sub">Verde: mayor tráfico respecto a la referencia · Rosa: menor tráfico</div>
+                <div class="chart-wrap delta">
+                    <canvas id="deltaChart1" role="img" aria-label="Diferencial consolidado VLLs"></canvas>
+                </div>
+            </div>
+
+            <details class="table-panel" id="tablePanel1">
+                <summary style="display:flex;align-items:center;gap:10px">
+                    <span>Detalle de muestras y auditoría — VLLs</span>
+                </summary>
+                <div class="table-tools">
+                    <input type="search" id="tableFilter1" placeholder="Filtrar por hora, interfaz o etiqueta..." aria-label="Filtrar muestras">
+                    <button type="button" class="btn" id="tableRefresh1">↻ Actualizar</button>
+                    <button type="button" class="tbl-csv-btn" id="tableCsv1" title="Exportar esta tabla filtrada a CSV">⬇ CSV</button>
+                </div>
+                <div class="table-scroll">
+                    <table id="sampleTable1">
+                        <thead><tr id="tableHead1"></tr></thead>
+                        <tbody id="tableBody1"></tbody>
+                    </table>
+                </div>
+                <div class="table-note" id="tableNote1"></div>
+            </details>
+        </div>
+    </div>
+    </div>
+
+    <!-- ============ Pestaña 2: Telemetría Troncales / BB ============ -->
+    <div class="tab-panel" id="panelSecondary" role="tabpanel" aria-labelledby="tabSecondary">
+    <div class="grid-layout">
+        <div class="card">
+            <div class="sidebar-head">
+                <p class="section-label">Origen de datos (Multi-TXT)</p>
+                <span class="loc-pill">PANEL: TRONCALES</span>
+            </div>
+
+            <details class="sub-panel" open>
+                <summary>
+                    <span class="sp-title">📂 ORIGEN DE DATOS</span>
+                    <span class="sp-right">
+                        <span class="sp-badge" id="fileCountBadge2">0 TXT · TRONCALES</span>
+                        <span class="sp-chev">▾</span>
+                    </span>
+                </summary>
+                <div class="sub-panel-body">
+                    <div id="cloudReadOnlyInfo2" class="cloud-info-box">
+                        <strong>☁ Histórico Sincronizado en la Nube</strong>
+                        Datos publicados en modo consulta (<code style="font-family:var(--mono);font-size:.71rem">historico-noc.json</code>). Puedes explorar fechas, aplicar zoom y exportar reportes sin alterar el repositorio.
+                    </div>
+                    <div id="uploadSection2">
+                        <button type="button" class="upload-box" id="uploadBox2" title="Seleccionar uno o varios archivos TXT de Troncales">
+                            <span class="upload-icon" aria-hidden="true">📂</span>
+                            <p>Cargar o fusionar TXT — Troncales</p>
+                            <small>Soporta múltiples archivos Huawei PM (.txt) · Deduplicación automática</small>
+                        </button>
+                        <input type="file" id="fileInput2" accept=".txt,text/plain" multiple>
+                        <div class="file-chips" id="loadedFilesList2"></div>
+                    </div>
+                </div>
+            </details>
+
+            <div class="loss-eval-card idle" id="lossEvalCard2">
+                <canvas class="loss-eval-canvas" id="lossEvalCanvas2" data-rgb="148,163,184" data-state="idle"></canvas>
+                <div class="kpi-hud-corners" aria-hidden="true"></div>
+                <div class="loss-eval-content" id="lossEvalBody2">
+                    <div class="loss-eval-head">
+                        <div class="loss-eval-kicker">Evaluación de pérdida de tráfico (Outbound · Troncales)</div>
+                        <span class="loss-eval-hud-tag">HUD · STANDBY</span>
+                    </div>
+                    <div class="loss-eval-status">⏳ ESPERANDO DATOS</div>
+                    <div class="loss-eval-val">—</div>
+                    <div class="loss-eval-sub">Cargue archivos TXT para evaluar variación</div>
+                </div>
+            </div>
+
+            <details class="sub-panel" open>
+                <summary>
+                    <span class="sp-title">🕒 VENTANA DE COMPARACIÓN</span>
+                    <span class="sp-right">
+                        <span class="sp-badge muted" id="compWindowBadge2">Sin rango</span>
+                        <span class="sp-chev">▾</span>
+                    </span>
+                </summary>
+                <div class="sub-panel-body">
+                    <div class="time-grid" style="margin-top:4px">
+                <div class="form-group">
+                    <label for="timeRef2">
+                        <span class="label-title"><span class="dot" style="background:var(--accent-amber)"></span>Hora Referencia</span>
+                        <span class="quick-jumps" data-panel="2">
+                            <button type="button" data-jump="3600" title="Fijar referencia 1 hora antes de Actual">-1h</button>
+                            <button type="button" data-jump="86400" title="Comparar misma hora del día anterior (-24h)">-24h Ayer</button>
+                        </span>
+                    </label>
+                    <div class="field-row">
+                        <div class="date-picker-wrap" id="dpWrapRef2">
+                            <input type="hidden" id="dateRef2">
+                            <button type="button" id="dateRef2Btn" class="date-picker-btn" aria-expanded="false" title="Abrir calendario con días cargados en el histórico" disabled>
+                                <span id="dateRef2Text">dd/mm/aaaa</span>
+                                <span class="dp-icon" aria-hidden="true">📅</span>
+                            </button>
+                            <div class="noc-cal-popover" id="calPopoverRef2" role="dialog" aria-label="Calendario fecha de referencia Troncales"></div>
+                        </div>
+                        <input type="time" id="timeRef2" class="form-control" step="1" value="14:15:00" title="HH:MM:SS">
+                    </div>
+                    <div class="hint none" id="hintRef2" aria-live="polite"></div>
+                    <div class="steppers" data-panel="2" data-which="ref">
+                        <button type="button" data-step="first" title="Primer registro" aria-label="Ir al primer registro de referencia">⏮</button>
+                        <button type="button" data-step="prev" title="Registro anterior" aria-label="Registro anterior de referencia">◀</button>
+                        <button type="button" data-step="next" title="Registro siguiente" aria-label="Registro siguiente de referencia">▶</button>
+                        <button type="button" data-step="last" title="Último registro" aria-label="Ir al último registro de referencia">⏭</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="timeCurr2">
+                        <span class="label-title"><span class="dot" style="background:var(--accent-blue)"></span>Hora Actual</span>
+                    </label>
+                    <div class="field-row">
+                        <div class="date-picker-wrap" id="dpWrapCurr2">
+                            <input type="hidden" id="dateCurr2">
+                            <button type="button" id="dateCurr2Btn" class="date-picker-btn" aria-expanded="false" title="Abrir calendario con días cargados en el histórico" disabled>
+                                <span id="dateCurr2Text">dd/mm/aaaa</span>
+                                <span class="dp-icon" aria-hidden="true">📅</span>
+                            </button>
+                            <div class="noc-cal-popover" id="calPopoverCurr2" role="dialog" aria-label="Calendario fecha actual Troncales"></div>
+                        </div>
+                        <input type="time" id="timeCurr2" class="form-control" step="1" value="14:20:00" title="HH:MM:SS">
+                    </div>
+                    <div class="hint none" id="hintCurr2" aria-live="polite"></div>
+                    <div class="steppers" data-panel="2" data-which="curr">
+                        <button type="button" data-step="first" title="Primer registro" aria-label="Ir al primer registro actual">⏮</button>
+                        <button type="button" data-step="prev" title="Registro anterior" aria-label="Registro anterior actual">◀</button>
+                        <button type="button" data-step="next" title="Registro siguiente" aria-label="Registro siguiente actual">▶</button>
+                        <button type="button" data-step="last" title="Último registro" aria-label="Ir al último registro actual">⏭</button>
+                    </div>
+                </div>
+            </div>
+                </div>
+            </details>
+
+            <p class="section-label" style="margin-top:20px">
+                <span>Métricas de Recursos Troncales</span>
+                <span id="resCounter2" style="font-size:.65rem;color:var(--text-muted)">0 recursos</span>
+            </p>
+
+            <div class="fav-section" id="favSection2">
+                <div class="section-label" style="margin-bottom:0">
+                    <span>⭐ Favoritos (enlaces vigilados)</span>
+                </div>
+                <div class="fav-chips" id="favChips2"></div>
+            </div>
+            <div class="metrics-container" id="metricsContainer2">
+                <div class="metric-card total">
+                    <div class="metric-header">
+                        <span style="color:var(--accent-green);font-weight:750">Consolidado Troncales</span>
+                        <span class="tag" id="tagTotal2">—</span>
+                    </div>
+                    <div id="metricsTotal2"><span style="color:var(--text-muted);font-size:.8rem">Cargue el reporte TXT de troncales...</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="right-col">
+            <div class="stats-bar" id="statsBar2"></div>
+
+            <div class="card">
+                <div class="chart-header">
+                    <span id="chartTitle2">Comportamiento Histórico Outbound (Gbit/s) — Troncales</span>
+                    <div class="marker-legend">
+                        <span><i style="border-color:#fbbf24"></i>Pasado (Ref)</span>
+                        <span><i style="border-color:#60a5fa"></i>Actual</span>
+                    </div>
+                </div>
+                <div class="chart-sub">Clic en la leyenda para ocultar/mostrar series · líneas verticales = muestra pasada y actual · ▲▼ marcan máximo y mínimo de la vista</div>
+                
+                <div class="toolbar" style="margin-bottom:10px">
+                    <span class="toolbar-label">Métrica</span>
+                    <div class="seg-pills" role="group" aria-label="Métrica Troncales">
+                        <button type="button" class="btn" data-panel="2" data-metric="in" aria-pressed="false">Inbound (G)</button>
+                        <button type="button" class="btn" data-panel="2" data-metric="out" aria-pressed="true">Outbound (G)</button>
+                    </div>
+                    <span class="sep" aria-hidden="true"></span>
+                    <span class="toolbar-label">Ventana</span>
+                    <div class="seg-pills" role="group" aria-label="Ventana temporal Troncales">
+                        <button type="button" class="btn" data-panel="2" data-window="all" aria-pressed="true">Todo</button>
+                        <button type="button" class="btn" data-panel="2" data-window="3600" aria-pressed="false">1 h</button>
+                        <button type="button" class="btn" data-panel="2" data-window="10800" aria-pressed="false">3 h</button>
+                        <button type="button" class="btn" data-panel="2" data-window="43200" aria-pressed="false">12 h</button>
+                        <button type="button" class="btn" data-panel="2" data-window="86400" aria-pressed="false">24 h</button>
+                        <button type="button" class="btn" data-panel="2" data-window="2592000" aria-pressed="false">30 d</button>
+                    </div>
+                    <button type="button" class="btn" id="exportCsv2">⬇ CSV</button>
+                    <button type="button" class="btn" id="exportJson2">⬇ JSON</button>
+                    <button type="button" class="btn" id="exportPng2" title="Descargar gráfica en PNG listo para reporte">📸 PNG</button>
+                    <button type="button" class="btn" id="copySummary2">⧉ Resumen</button>
+                    <button type="button" class="btn" id="clearData2">✕ Limpiar</button>
+                </div>
+
+                <div class="zoom-bar">
+                    <div class="zoom-bar-controls">
+                        <span class="toolbar-label" style="display:inline-flex;align-items:center;gap:5px">🔍 ZOOM</span>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="in" title="Acercar vista">+ Acercar</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="out" title="Alejar vista">− Alejar</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="reset" disabled title="Restablecer zoom">↺ Restablecer</button>
+                        <span class="sep" aria-hidden="true"></span>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="pan" aria-pressed="false" title="Alternar modo mover (pan)">✋ Modo mover</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="autoy" aria-pressed="true" title="Ajustar escala vertical automáticamente">↕ Auto-escala Y</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="markers" aria-pressed="true" title="Mostrar u ocultar marcadores Pasado/Actual">📍 Marcadores</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="ribbons" aria-pressed="true" title="Mostrar u ocultar corredores de confianza ±2.8σ MAD">📊 Bandas MAD</button>
+                        <button type="button" class="zoom-btn" data-panel="2" data-zoom="overlay" aria-pressed="false" title="Superponer la curva del día de referencia alineada por hora">🔀 Superponer Ref</button>
+                    </div>
+                    <span class="zoom-help-text">Arrastra para seleccionar zona · rueda = zoom · doble clic = restablecer</span>
+                </div>
+
+                <div class="chart-wrap main">
+                    <canvas id="trafficChart2" role="img" aria-label="Serie de tráfico Troncales"></canvas>
+                </div>
+                <div class="quality" id="quality2" style="margin-top:12px"></div>
+            </div>
+
+            <div class="card">
+                <div class="chart-header">
+                    <span id="deltaChartTitle2">Variación del Consolidado Troncales vs. Referencia (Gbit/s)</span>
+                </div>
+                <div class="chart-sub">Verde: mayor tráfico respecto a la referencia · Rosa: menor tráfico</div>
+                <div class="chart-wrap delta">
+                    <canvas id="deltaChart2" role="img" aria-label="Diferencial consolidado Troncales"></canvas>
+                </div>
+            </div>
+
+            <details class="table-panel" id="tablePanel2">
+                <summary style="display:flex;align-items:center;gap:10px">
+                    <span>Detalle de muestras y auditoría — Troncales</span>
+                </summary>
+                <div class="table-tools">
+                    <input type="search" id="tableFilter2" placeholder="Filtrar por hora, interfaz o etiqueta..." aria-label="Filtrar muestras">
+                    <button type="button" class="btn" id="tableRefresh2">↻ Actualizar</button>
+                    <button type="button" class="tbl-csv-btn" id="tableCsv2" title="Exportar esta tabla filtrada a CSV">⬇ CSV</button>
+                </div>
+                <div class="table-scroll">
+                    <table id="sampleTable2">
+                        <thead><tr id="tableHead2"></tr></thead>
+                        <tbody id="tableBody2"></tbody>
+                    </table>
+                </div>
+                <div class="table-note" id="tableNote2"></div>
+            </details>
+        </div>
+    </div>
+    </div>
+
+    <!-- ============ Pestaña 3: Análisis Global de Enlaces ============ -->
+    <div class="tab-panel" id="panelAnalysis" role="tabpanel" aria-labelledby="tabAnalysis">
+        <div id="analysisContent">
+            <div class="analysis-empty">
+                <span class="empty-icon" aria-hidden="true">📈</span>
+                <h3>Análisis Global de Enlaces</h3>
+                <p>Cargue un archivo TXT en la Pestaña 1 (VLLs) o en la Pestaña 2 (Troncales). Esta vista consolidará <b>todos los enlaces de ambos reportes</b> y clasificará automáticamente los ganadores y perdedores de tráfico en función de su comportamiento Outbound.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ Pestaña 4: Análisis de Tráfico (VLL + Troncal & Fallas en 0) ============ -->
+    <div class="tab-panel" id="panelTrafficAnalysis" role="tabpanel" aria-labelledby="tabTrafficAnalysis">
+        <div id="trafficAnalysisContent">
+            <div class="analysis-empty">
+                <span class="empty-icon" aria-hidden="true">📈</span>
+                <h3>Análisis de Tráfico Consolidado y Fallas</h3>
+                <p>Cargue un archivo TXT en <b>Telemetría VLLs</b> y/o <b>Telemetría Troncales / BB</b> para visualizar el consolidado VLL + Troncal, los picos máximos con su día exacto y el ranking de enlaces con más caídas a 0.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ Pestaña 5: Análisis de Máximo Total ============ -->
+    <div class="tab-panel" id="panelMaxTotal" role="tabpanel" aria-labelledby="tabMaxTotal">
+        <div id="maxTotalContent">
+            <div class="analysis-empty">
+                <span class="empty-icon" aria-hidden="true">⚡</span>
+                <h3>Análisis de Máximo Total</h3>
+                <p>Cargue archivos TXT en <b>Telemetría VLLs</b> y/o <b>Telemetría Troncales / BB</b> para visualizar los picos coincidentes vs. independientes, top contribuidores, timeline ≥90%, picos diarios y mapa de calor horario.</p>
+            </div>
+        </div>
+    </div>
+    </main>
+
+    <footer>
+        NOC Traffic Analyzer Enterprise v28.3 · Mapeo Multirate 5/15m · Procesamiento 100% en el cliente
+        <div class="shortcuts-bar" style="justify-content:center">
+            <span><span class="kbd">1</span> VLLs</span>
+            <span><span class="kbd">2</span> Troncales</span>
+            <span><span class="kbd">3</span> Análisis</span>
+            <span><span class="kbd">4</span> Tráfico</span>
+            <span><span class="kbd">5</span> Máx. Total</span>
+            <span><span class="kbd">R</span> Referencia ◀</span>
+            <span><span class="kbd">F</span> Referencia ▶</span>
+            <span><span class="kbd">T</span> Actual ◀</span>
+            <span><span class="kbd">G</span> Actual ▶</span>
+            <span><span class="kbd">Esc</span> Zoom reset</span>
+        </div>
+    </footer>
+</div>
+
+<!-- Modal de confirmación para Purgar DB -->
+<div class="noc-modal-backdrop" id="purgeModal" role="dialog" aria-modal="true" aria-labelledby="purgeModalTitle" aria-hidden="true">
+    <div class="noc-modal">
+        <div class="noc-modal-header">
+            <h2 id="purgeModalTitle">🗑️ Purgar datos del dashboard</h2>
+            <button type="button" class="noc-modal-close" id="btnPurgeClose" aria-label="Cerrar diálogo">×</button>
+        </div>
+        <div class="noc-modal-body">
+            <p class="noc-modal-desc">Esta acción limpiará por completo los datos cargados en este navegador (IndexedDB, memoria y gráficas) para dejar el dashboard listo antes de restaurar un respaldo JSON.</p>
+            <div class="noc-modal-stats">
+                <div class="noc-modal-stat">
+                    <span>VLLs</span>
+                    <strong id="purgeCount1">0 registros</strong>
+                </div>
+                <div class="noc-modal-stat">
+                    <span>Troncales</span>
+                    <strong id="purgeCount2">0 registros</strong>
+                </div>
+            </div>
+            <label class="noc-modal-option">
+                <input type="checkbox" id="purgeIncludeFactory">
+                <span>
+                    <strong>Purga total (de fábrica)</strong>
+                    <small>También borra favoritos, umbrales, historial de alertas y memoria de aprendizaje. Sin marcar, solo se limpian los datos de tráfico y se conservan tus preferencias.</small>
+                </span>
+            </label>
+        </div>
+        <div class="noc-modal-actions">
+            <button type="button" class="btn btn-backup" id="btnPurgeBackupFirst">💾 Descargar Backup antes</button>
+            <div class="noc-modal-actions-right">
+                <button type="button" class="btn" id="btnPurgeCancel">Cancelar</button>
+                <button type="button" class="btn btn-danger-solid" id="btnPurgeConfirm">🗑️ Purgar ahora</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de Autenticación Supabase (roles Admin / Solo Consulta) -->
+<div id="cloudAuthModal" class="noc-auth-backdrop" role="dialog" aria-modal="true" aria-labelledby="cloudAuthTitle" hidden>
+    <div class="noc-auth-card">
+        <div class="noc-auth-head">
+            <h2 id="cloudAuthTitle">🔐 Acceso NOC Cloud</h2>
+            <button type="button" class="sn-close" id="btnCloudAuthClose" aria-label="Cerrar login">×</button>
+        </div>
+        <p class="noc-auth-sub">Inicia sesión con tu cuenta Supabase. El rol <b>admin</b> habilita la carga de archivos TXT (VLLs y Troncales) y edición IA; el rol <b>viewer</b> permanece en modo solo consulta.</p>
+        <form id="cloudAuthForm" class="noc-auth-form" autocomplete="on">
+            <label>
+                <span>Correo electrónico</span>
+                <input type="email" id="cloudAuthEmail" required autocomplete="username" placeholder="usuario@dominio.com">
+            </label>
+            <label>
+                <span>Contraseña</span>
+                <input type="password" id="cloudAuthPassword" required autocomplete="current-password" placeholder="••••••••">
+            </label>
+            <div id="cloudAuthError" class="noc-auth-error" role="alert" hidden></div>
+            <div class="noc-auth-actions">
+                <button type="submit" class="btn btn-backup" id="btnCloudAuthSubmit">Iniciar sesión</button>
+                <button type="button" class="btn" id="btnCloudAuthCancel">Cancelar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+</body>
+</html>
